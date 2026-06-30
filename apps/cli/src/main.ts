@@ -220,6 +220,7 @@ export async function runCli(): Promise<void> {
 				modelid: opts.modelid,
 				baseurl: opts.baseurl,
 				azureApiVersion: opts.azureApiVersion,
+				verbose: opts.verbose,
 				io,
 			});
 		});

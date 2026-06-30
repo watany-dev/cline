@@ -9,7 +9,29 @@ import {
 } from "@cline/core";
 import { getClineEnvironmentConfig } from "@cline/shared";
 import open from "open";
+import { createCliLoggerAdapter } from "../../../logging/adapter";
 import { identifyFeatureFlagsAccount } from "../../../utils/feature-flags";
+
+// Diagnostic logging must never itself break the auth flow (or, worse,
+// crash the process while the TUI is on screen), so failures here are
+// swallowed rather than surfaced.
+function logAuthError(
+	message: string,
+	metadata: Record<string, unknown>,
+): void {
+	try {
+		createCliLoggerAdapter({
+			runtime: "cli",
+			component: "onboarding-auth",
+		}).core.error?.(message, metadata);
+	} catch {
+		// best-effort diagnostics only
+	}
+}
+
+function describeError(error: unknown): string {
+	return error instanceof Error ? error.message : String(error);
+}
 
 export type OnboardingOAuthProviderId = string;
 
@@ -44,10 +66,18 @@ export function runOAuthAuthFlow(input: {
 			input.setAuthUrl(url);
 			input.setStatus("Waiting for sign-in...");
 			try {
-				void open(url, { wait: false }).catch(() => {
+				void open(url, { wait: false }).catch((err: unknown) => {
+					logAuthError("Failed to open browser for OAuth sign-in", {
+						error: err,
+						providerId: input.providerId,
+					});
 					input.setStatus("Could not open browser. Visit the URL below.");
 				});
-			} catch {
+			} catch (err) {
+				logAuthError("Failed to open browser for OAuth sign-in", {
+					error: err,
+					providerId: input.providerId,
+				});
 				input.setStatus("Could not open browser. Visit the URL below.");
 			}
 		},
@@ -71,7 +101,11 @@ export function runOAuthAuthFlow(input: {
 		})
 		.catch((err: unknown) => {
 			if (input.isAborted()) return;
-			input.setError(err instanceof Error ? err.message : String(err));
+			logAuthError("OAuth sign-in failed", {
+				error: err,
+				providerId: input.providerId,
+			});
+			input.setError(describeError(err));
 			input.setStatus("Authentication failed");
 		});
 }
@@ -106,10 +140,18 @@ export function runDeviceCodeAuthFlow(input: {
 			input.setVerifyUrl(verifyUrl);
 			input.setStatus("Enter the code at the URL below");
 			try {
-				void open(verifyUrl, { wait: false }).catch(() => {
+				void open(verifyUrl, { wait: false }).catch((err: unknown) => {
+					logAuthError("Failed to open browser for device-code sign-in", {
+						error: err,
+						providerId: input.providerId,
+					});
 					input.setStatus("Could not open browser. Visit the URL below.");
 				});
-			} catch {
+			} catch (err) {
+				logAuthError("Failed to open browser for device-code sign-in", {
+					error: err,
+					providerId: input.providerId,
+				});
 				input.setStatus("Could not open browser. Visit the URL below.");
 			}
 
@@ -139,13 +181,21 @@ export function runDeviceCodeAuthFlow(input: {
 				})
 				.catch((err: unknown) => {
 					if (input.isAborted()) return;
-					input.setError(err instanceof Error ? err.message : String(err));
+					logAuthError("Device-code sign-in failed", {
+						error: err,
+						providerId: input.providerId,
+					});
+					input.setError(describeError(err));
 					input.setStatus("Authentication failed");
 				});
 		})
 		.catch((err: unknown) => {
 			if (input.isAborted()) return;
-			input.setError(err instanceof Error ? err.message : String(err));
+			logAuthError("Failed to start device-code sign-in", {
+				error: err,
+				providerId: input.providerId,
+			});
+			input.setError(describeError(err));
 			input.setStatus("Could not start device code flow");
 		});
 }

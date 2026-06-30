@@ -34,10 +34,14 @@ if (!isMainThread) {
 		}
 		handlingFatalProcessError = true;
 		logCliProcessError(kind, error);
+		// Tear down any active TUI (and restore real stdout/stderr, which the
+		// TUI suppresses while it owns the screen) before writing the crash
+		// message, otherwise the message is silently dropped into the
+		// suppressed stream and the process exits with no visible output.
+		cleanupActiveRuntime();
 		writeErr(
 			error instanceof Error ? (error.stack ?? error.message) : String(error),
 		);
-		cleanupActiveRuntime();
 		abortActiveRuntime();
 		void disposeAll().finally(() => {
 			process.exit(1);

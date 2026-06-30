@@ -12,6 +12,7 @@ import {
 import { Command } from "commander";
 import open from "open";
 import React from "react";
+import { createCliLoggerAdapter } from "../logging/adapter";
 import { disableOpenTuiGraphicsProbe } from "../tui/opentui-env";
 import {
 	getPersistedProviderApiKey,
@@ -45,6 +46,32 @@ type AuthIo = {
 	writeErr: (text: string) => void;
 };
 
+// Diagnostic logging must never itself break the auth flow, so failures
+// here are swallowed rather than surfaced.
+function logAuthDebug(message: string): void {
+	try {
+		createCliLoggerAdapter({ runtime: "cli", component: "auth" }).core.debug(
+			message,
+		);
+	} catch {
+		// best-effort diagnostics only
+	}
+}
+
+function logAuthError(
+	message: string,
+	metadata?: Record<string, unknown>,
+): void {
+	try {
+		createCliLoggerAdapter({ runtime: "cli", component: "auth" }).core.error?.(
+			message,
+			metadata,
+		);
+	} catch {
+		// best-effort diagnostics only
+	}
+}
+
 type AuthQuickSetupInput = {
 	provider: string;
 	apikey: string;
@@ -61,6 +88,7 @@ type AuthCommandInput = {
 	modelid?: string;
 	baseurl?: string;
 	azureApiVersion?: string;
+	verbose?: boolean;
 };
 
 type ParsedAuthCommandArgs = {
@@ -225,10 +253,12 @@ function createOAuthCallbacks(io: AuthIo): {
 				return trimmed || defaultValue || "";
 			}),
 		onOutput: (message) => {
+			logAuthDebug(message);
 			io.writeln(`${c.dim}[auth] ${message}${c.reset}`);
 		},
 		openUrl: (url) => open(url, { wait: false }).then(() => undefined),
 		onOpenUrlError: ({ error }) => {
+			logAuthError("Failed to open browser for OAuth sign-in", { error });
 			io.writeln(
 				`${c.dim}[auth] Could not open browser automatically; open the URL above manually.${c.reset}`,
 			);
@@ -369,6 +399,15 @@ async function runInteractiveAuthTui(input: AuthCommandInput): Promise<number> {
 			unmountRoot();
 			if (!settled) {
 				settled = true;
+				// The renderer tore itself down without going through settle()
+				// (e.g. a terminal/render fatal error). Without this, the
+				// process would just exit with no explanation at all.
+				logAuthError(
+					"Auth TUI renderer exited unexpectedly before sign-in completed",
+				);
+				input.io.writeErr(
+					"Sign-in was interrupted unexpectedly (the terminal UI exited). Try again, or use --provider/--apikey for non-interactive setup.",
+				);
 				resolve(1);
 			}
 		});
@@ -389,6 +428,13 @@ async function runInteractiveAuthTui(input: AuthCommandInput): Promise<number> {
 }
 
 export async function runAuthCommand(input: AuthCommandInput): Promise<number> {
+	if (input.verbose && !process.env.CLINE_LOG_LEVEL?.trim()) {
+		// Elevate this process's log level so auth.debug()/error() calls below
+		// (and in the shared onboarding auth flow) actually land in
+		// ~/.cline/logs/<cli-name>.log instead of being filtered out by the
+		// default "info" level.
+		process.env.CLINE_LOG_LEVEL = "debug";
+	}
 	const hasQuickSetupFlags =
 		typeof input.apikey === "string" ||
 		typeof input.modelid === "string" ||
@@ -449,6 +495,7 @@ export async function runAuthProviderCommand(
 		);
 		return 0;
 	} catch (error) {
+		logAuthError("OAuth sign-in failed", { error, providerId });
 		io.writeErr(error instanceof Error ? error.message : String(error));
 		return 1;
 	}
