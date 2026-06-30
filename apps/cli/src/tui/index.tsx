@@ -65,6 +65,12 @@ export async function renderOpenTui(
 		}
 		destroyStarted = true;
 		unmountRoot();
+		// Restore real stdout/stderr synchronously so any error reported
+		// immediately after destroy() (e.g. a top-level crash handler) is
+		// guaranteed to reach the terminal instead of the suppressed stream.
+		// restoreStdio() is idempotent, so the "destroy" listener below can
+		// still call it again safely once the renderer actually tears down.
+		restoreStdio();
 		// Let OpenTUI finish parsing the current stdin batch before teardown.
 		queueMicrotask(() => {
 			renderer.destroy();

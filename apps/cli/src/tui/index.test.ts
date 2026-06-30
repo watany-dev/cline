@@ -96,4 +96,42 @@ describe("renderOpenTui", () => {
 		expect(rendererMock.destroy).toHaveBeenCalledTimes(1);
 		expect(rootMock.unmount).toHaveBeenCalledTimes(1);
 	});
+
+	it("restores real stdout/stderr synchronously on destroy(), before the renderer actually tears down", async () => {
+		// Spy on the real process.stderr.write *before* the TUI installs its
+		// stdio capture, so the spy stands in for "the real terminal" for the
+		// rest of the test.
+		rendererMock.destroy.mockImplementationOnce(() => {
+			for (const handler of destroyHandlers) {
+				handler();
+			}
+		});
+		const stderrWriteSpy = vi
+			.spyOn(process.stderr, "write")
+			.mockImplementation(() => true);
+		try {
+			const { renderOpenTui } = await import("./index");
+			const tui = await renderOpenTui({} as TuiProps);
+
+			// While the TUI is active, writes are suppressed (this is the
+			// behavior installTuiStdioCapture() is meant to provide).
+			process.stderr.write("suppressed while TUI is active\n");
+			expect(stderrWriteSpy).not.toHaveBeenCalled();
+
+			tui.destroy();
+
+			// Real stdio must already be restored synchronously here, i.e.
+			// before renderer.destroy() (deferred via queueMicrotask) has
+			// even run. Otherwise a crash message written immediately after
+			// destroy() (e.g. by a top-level process error handler) would be
+			// silently dropped instead of reaching the terminal.
+			process.stderr.write("crash message\n");
+			expect(stderrWriteSpy).toHaveBeenCalledWith("crash message\n");
+
+			await Promise.resolve();
+			await tui.waitUntilExit();
+		} finally {
+			stderrWriteSpy.mockRestore();
+		}
+	});
 });
