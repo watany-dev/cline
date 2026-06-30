@@ -12,6 +12,7 @@ import {
 import { startLocalOAuthServer } from "./server";
 import type { OAuthCredentials, OAuthLoginCallbacks } from "./types";
 import {
+	fetchAuthEndpoint,
 	isCredentialLikelyExpired,
 	parseAuthorizationInput,
 	parseOAuthError,
@@ -220,7 +221,7 @@ async function requestWorkOSDeviceAuthorization(
 	expiresInSeconds: number;
 	pollIntervalSeconds: number;
 }> {
-	const response = await fetch(
+	const response = await fetchAuthEndpoint(
 		resolveUrl(
 			DEFAULT_WORKOS_API_BASE_URL,
 			DEFAULT_WORKOS_ENDPOINTS.deviceAuthorization,
@@ -279,7 +280,7 @@ async function pollWorkOSTokens(options: {
 	let intervalSeconds = Math.max(1, options.initialPollIntervalSeconds);
 
 	while (Date.now() <= deadline) {
-		const response = await fetch(
+		const response = await fetchAuthEndpoint(
 			resolveUrl(
 				options.workosApiBaseUrl,
 				DEFAULT_WORKOS_ENDPOINTS.authenticate,
@@ -359,7 +360,7 @@ async function registerWorkOSTokens(
 		refreshToken: workosTokens.refreshToken,
 	};
 
-	const response = await fetch(
+	const response = await fetchAuthEndpoint(
 		resolveUrl(options.apiBaseUrl, DEFAULT_AUTH_ENDPOINTS.register),
 		{
 			method: "POST",
@@ -404,7 +405,7 @@ async function exchangeAuthorizationCode(
 		provider: provider ?? options.provider,
 	};
 
-	const response = await fetch(
+	const response = await fetchAuthEndpoint(
 		resolveUrl(options.apiBaseUrl, DEFAULT_AUTH_ENDPOINTS.token),
 		{
 			method: "POST",
@@ -621,7 +622,7 @@ export async function refreshClineToken(
 	current: ClineOAuthCredentials,
 	options: ClineOAuthProviderOptions,
 ): Promise<ClineOAuthCredentials> {
-	const response = await fetch(
+	const response = await fetchAuthEndpoint(
 		resolveUrl(options.apiBaseUrl, DEFAULT_AUTH_ENDPOINTS.refresh),
 		{
 			method: "POST",

@@ -8,6 +8,7 @@ import {
 	cleanupActiveRuntime,
 	isAbortInProgress,
 } from "./runtime/active-runtime";
+import { formatErrorDetail, formatErrorMessage } from "./utils/errors";
 import { writeErr } from "./utils/output";
 
 // Initialize VCR before any HTTP requests are made.
@@ -34,9 +35,7 @@ if (!isMainThread) {
 		}
 		handlingFatalProcessError = true;
 		logCliProcessError(kind, error);
-		writeErr(
-			error instanceof Error ? (error.stack ?? error.message) : String(error),
-		);
+		writeErr(formatErrorDetail(error));
 		cleanupActiveRuntime();
 		abortActiveRuntime();
 		void disposeAll().finally(() => {
@@ -68,7 +67,7 @@ if (!isMainThread) {
 			await runCli();
 		} catch (err) {
 			logCliProcessError("runCli", err);
-			writeErr(err instanceof Error ? err.message : String(err));
+			writeErr(formatErrorMessage(err));
 			cleanupActiveRuntime();
 			abortActiveRuntime();
 			exitCode = 1;
