@@ -13,6 +13,7 @@ import { Command } from "commander";
 import open from "open";
 import React from "react";
 import { disableOpenTuiGraphicsProbe } from "../tui/opentui-env";
+import { formatErrorDetail, formatErrorMessage } from "../utils/errors";
 import {
 	getPersistedProviderApiKey,
 	isOAuthProvider,
@@ -61,6 +62,7 @@ type AuthCommandInput = {
 	modelid?: string;
 	baseurl?: string;
 	azureApiVersion?: string;
+	verbose?: boolean;
 };
 
 type ParsedAuthCommandArgs = {
@@ -412,6 +414,7 @@ export async function runAuthCommand(input: AuthCommandInput): Promise<number> {
 				input.providerSettingsManager,
 				providerId,
 				input.io,
+				{ verbose: input.verbose },
 			);
 		}
 		input.io.writeErr(
@@ -427,6 +430,7 @@ export async function runAuthProviderCommand(
 	providerSettingsManager: ProviderSettingsManager,
 	providerId: string,
 	io: AuthIo,
+	options: { verbose?: boolean } = {},
 ): Promise<number> {
 	if (!isOAuthProvider(providerId)) {
 		io.writeErr(
@@ -449,7 +453,12 @@ export async function runAuthProviderCommand(
 		);
 		return 0;
 	} catch (error) {
-		io.writeErr(error instanceof Error ? error.message : String(error));
+		// Surface the underlying cause (e.g. Node's `fetch failed` hides the real
+		// DNS/connection/proxy reason on `error.cause`) so sign-in failures are
+		// never silent. `--verbose` adds the full stack + cause chain.
+		io.writeErr(
+			options.verbose ? formatErrorDetail(error) : formatErrorMessage(error),
+		);
 		return 1;
 	}
 }

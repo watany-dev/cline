@@ -229,4 +229,19 @@ describe("auth/cline loginClineOAuth", () => {
 			refreshToken: "workos-refresh",
 		});
 	});
+
+	it("surfaces the network host and underlying cause when the device authorization request fails", async () => {
+		const cause = new Error("getaddrinfo ENOTFOUND api.workos.com");
+		globalThis.fetch = vi.fn(async () => {
+			throw new TypeError("fetch failed", { cause });
+		}) as unknown as typeof fetch;
+
+		await expect(
+			loginClineOAuth({
+				apiBaseUrl: "https://api.cline.bot",
+				useWorkOSDeviceAuth: true,
+				callbacks: { onAuth: vi.fn(), onPrompt: async () => "" },
+			}),
+		).rejects.toThrow(/api\.workos\.com.*getaddrinfo ENOTFOUND/s);
+	});
 });
