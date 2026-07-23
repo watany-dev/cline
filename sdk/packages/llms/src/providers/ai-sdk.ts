@@ -355,7 +355,6 @@ function toAiSdkMessages(
 		if (content.length > 0) {
 			normalizedMessages.push({ role: message.role, content });
 		} else if (!includeReasoning && skippedReasoning) {
-			continue;
 		} else if (message.role === "user" || message.role === "assistant") {
 			normalizedMessages.push({ role: message.role, content: "" });
 		}
@@ -1097,6 +1096,32 @@ async function createProviderModule(
 	}
 }
 
+/**
+ * Bedrock needs an explicit max-tokens value: when `maxOutputTokens` is
+ * omitted, `@ai-sdk/amazon-bedrock` leaves `inferenceConfig.maxTokens` unset
+ * and the Converse API falls back to a low server-side default (~4k for
+ * Claude), silently truncating long responses mid-stream. Other providers
+ * resolve a sane default themselves (e.g. `@ai-sdk/anthropic` uses the
+ * model's known max), so this fallback is Bedrock-only.
+ */
+function resolveBedrockDefaultMaxOutputTokens(
+	kind: ProviderModuleKind,
+	context: GatewayProviderContext,
+): number | undefined {
+	if (kind !== "bedrock") {
+		return undefined;
+	}
+	const modelMax = context.model.maxOutputTokens;
+	if (
+		typeof modelMax !== "number" ||
+		!Number.isFinite(modelMax) ||
+		modelMax <= 0
+	) {
+		return undefined;
+	}
+	return Math.floor(modelMax);
+}
+
 function createAiSdkProvider(kind: ProviderModuleKind): GatewayProviderFactory {
 	return async (config) => ({
 		async *stream(request, context) {
@@ -1138,6 +1163,9 @@ function createAiSdkProvider(kind: ProviderModuleKind): GatewayProviderFactory {
 					context,
 					kind,
 				) as never;
+				const maxOutputTokens =
+					request.maxTokens ??
+					resolveBedrockDefaultMaxOutputTokens(kind, context);
 				recordProviderRequestCapture({
 					stage: "ai_sdk_prompt",
 					request,
@@ -1146,7 +1174,7 @@ function createAiSdkProvider(kind: ProviderModuleKind): GatewayProviderFactory {
 						...(useSystemOption ? { system: systemPrompt } : {}),
 						tools,
 						providerOptions,
-						maxOutputTokens: request.maxTokens,
+						maxOutputTokens,
 						temperature: request.temperature,
 					},
 				});
@@ -1156,9 +1184,7 @@ function createAiSdkProvider(kind: ProviderModuleKind): GatewayProviderFactory {
 					...(useSystemOption ? { system: systemPrompt } : {}),
 					tools: tools as never,
 					temperature: request.temperature,
-					...(request.maxTokens !== undefined
-						? { maxOutputTokens: request.maxTokens }
-						: {}),
+					...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}),
 					abortSignal: request.signal,
 					experimental_telemetry: {
 						isEnabled: langfuse,

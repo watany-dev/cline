@@ -2854,6 +2854,72 @@ describe("sdk-gateway", () => {
 		);
 	});
 
+	it("defaults Bedrock maxOutputTokens from the model catalog", async () => {
+		streamTextSpy.mockReturnValue({
+			fullStream: makeStreamParts([
+				{ type: "finish", usage: { inputTokens: 1, outputTokens: 1 } },
+			]),
+		});
+
+		const gateway = createGateway({
+			providerConfigs: [
+				{
+					providerId: "bedrock",
+					apiKey: "bedrock-key",
+					models: [
+						{
+							id: "anthropic.claude-sonnet-4-6",
+							name: "Claude Sonnet 4.6",
+							maxOutputTokens: 64000,
+						},
+					],
+				},
+			],
+		});
+
+		await collect(
+			await gateway.stream({
+				providerId: "bedrock",
+				modelId: "anthropic.claude-sonnet-4-6",
+				messages: baseMessages,
+			}),
+		);
+
+		// Without an explicit value the Converse API falls back to a low
+		// server-side default and truncates long responses, so the catalog max
+		// must be sent.
+		expect(streamTextSpy).toHaveBeenCalledWith(
+			expect.objectContaining({ maxOutputTokens: 64000 }),
+		);
+	});
+
+	it("omits Bedrock maxOutputTokens for models with no catalog entry", async () => {
+		streamTextSpy.mockReturnValue({
+			fullStream: makeStreamParts([
+				{ type: "finish", usage: { inputTokens: 1, outputTokens: 1 } },
+			]),
+		});
+
+		const gateway = createGateway({
+			providerConfigs: [{ providerId: "bedrock", apiKey: "bedrock-key" }],
+		});
+
+		await collect(
+			await gateway.stream({
+				providerId: "bedrock",
+				modelId: "arn:aws:bedrock:us-east-1:123456789012:custom-model/my-model",
+				messages: baseMessages,
+			}),
+		);
+
+		const call = streamTextSpy.mock.calls.at(-1)?.[0] as Record<
+			string,
+			unknown
+		>;
+		expect(call).toBeDefined();
+		expect("maxOutputTokens" in call).toBe(false);
+	});
+
 	it("supports provider config metadata overrides for anthropic prompt-cache strategy", async () => {
 		streamTextSpy.mockReturnValue({
 			fullStream: makeStreamParts([
