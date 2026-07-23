@@ -74,8 +74,67 @@ export async function createBedrockProviderModule(
 	});
 
 	return {
-		model: (modelId) => provider(modelId),
+		model: (modelId) => provider(resolveBedrockRequestModelId(modelId, config)),
 	};
+}
+
+// Geo prefixes used by Bedrock inference profiles. Model ids that already
+// carry one (or are full ARNs) must be sent as-is.
+const BEDROCK_INFERENCE_PROFILE_PREFIXES = [
+	"us.",
+	"eu.",
+	"apac.",
+	"au.",
+	"jp.",
+	"ca.",
+	"sa.",
+	"global.",
+	"us-gov.",
+];
+
+/**
+ * Honor the useGlobalInference / useCrossRegionInference toggles by routing
+ * requests through the matching inference profile: many newer foundation
+ * models (including recent Claude models) reject on-demand invocation with a
+ * bare model id, so dropping the prefix breaks those setups outright.
+ */
+export function resolveBedrockRequestModelId(
+	modelId: string,
+	config: Pick<GatewayResolvedProviderConfig, "options">,
+): string {
+	const useGlobalInference = config.options?.useGlobalInference === true;
+	const useCrossRegionInference =
+		config.options?.useCrossRegionInference === true;
+	if (!useGlobalInference && !useCrossRegionInference) {
+		return modelId;
+	}
+	if (
+		modelId.startsWith("arn:") ||
+		BEDROCK_INFERENCE_PROFILE_PREFIXES.some((prefix) =>
+			modelId.startsWith(prefix),
+		)
+	) {
+		return modelId;
+	}
+
+	if (useGlobalInference) {
+		return `global.${modelId}`;
+	}
+
+	const region = readOptionalString(config.options?.region) ?? "";
+	if (region.startsWith("us-gov-")) {
+		return `us-gov.${modelId}`;
+	}
+	if (region.startsWith("us-")) {
+		return `us.${modelId}`;
+	}
+	if (region.startsWith("eu-")) {
+		return `eu.${modelId}`;
+	}
+	if (region.startsWith("ap-")) {
+		return `apac.${modelId}`;
+	}
+	return modelId;
 }
 
 function resolveCredentialProvider(
