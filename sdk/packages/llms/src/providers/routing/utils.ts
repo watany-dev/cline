@@ -13,6 +13,17 @@ export function createEphemeralCacheControl() {
 }
 
 /**
+ * `@ai-sdk/amazon-bedrock` marks cache breakpoints with a Converse
+ * `cachePoint` block read from `providerOptions.bedrock.cachePoint`; it never
+ * reads the Anthropic `cache_control` spelling.
+ */
+export function createBedrockCachePoint() {
+	return {
+		cachePoint: { type: "default" as const },
+	};
+}
+
+/**
  * Target the concrete provider id and, when distinct, its camelCase alias
  * bucket (e.g. `vercel-ai-gateway` + `vercelAiGateway`).
  */

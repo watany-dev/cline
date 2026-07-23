@@ -2835,35 +2835,21 @@ describe("sdk-gateway", () => {
 			}),
 		);
 
+		// Bedrock cache breakpoints ride on message-level providerOptions as a
+		// Converse cachePoint block — @ai-sdk/amazon-bedrock never reads the
+		// Anthropic cache_control spelling.
 		expect(streamTextSpy).toHaveBeenCalledWith(
 			expect.objectContaining({
 				messages: [
 					expect.objectContaining({
 						role: "user",
-						content: expect.arrayContaining([
-							expect.objectContaining({
-								type: "text",
-								text: "Hello",
-								providerOptions: expect.objectContaining({
-									anthropic: expect.objectContaining({
-										cache_control: { type: "ephemeral" },
-									}),
-									bedrock: expect.objectContaining({
-										cache_control: { type: "ephemeral" },
-									}),
-								}),
+						providerOptions: expect.objectContaining({
+							bedrock: expect.objectContaining({
+								cachePoint: { type: "default" },
 							}),
-						]),
+						}),
 					}),
 				],
-				providerOptions: expect.objectContaining({
-					anthropic: expect.objectContaining({
-						cache_control: { type: "ephemeral" },
-					}),
-					bedrock: expect.objectContaining({
-						cache_control: { type: "ephemeral" },
-					}),
-				}),
 			}),
 		);
 	});

@@ -295,6 +295,33 @@ describe("anthropic-compatible routing helpers", () => {
 		).toBe(false);
 	});
 
+	it("disables prompt caching when the provider config opts out", () => {
+		const request = {
+			providerId: "test-provider",
+			modelId: "anthropic.claude-sonnet-4-5",
+			messages: [],
+		};
+		const context = makeContext(
+			undefined,
+			metadataWithRouting({
+				promptCacheRoutes: [{ matcher: "anthropic-compatible" }],
+			}),
+		);
+		expect(shouldApplyPromptCache(request, context)).toBe(true);
+
+		const optedOut: GatewayProviderContext = {
+			...context,
+			config: { ...context.config, options: { usePromptCache: false } },
+		};
+		expect(shouldApplyPromptCache(request, optedOut)).toBe(false);
+
+		const explicitlyEnabled: GatewayProviderContext = {
+			...context,
+			config: { ...context.config, options: { usePromptCache: true } },
+		};
+		expect(shouldApplyPromptCache(request, explicitlyEnabled)).toBe(true);
+	});
+
 	it("honors legacy promptCacheStrategy when routing metadata is absent", () => {
 		const request = {
 			providerId: "test-provider",
@@ -477,6 +504,43 @@ describe("anthropic-compatible routing helpers", () => {
 			},
 		});
 		expect(message.content[2]).toEqual({ type: "text", text: " " });
+	});
+
+	it("marks Bedrock cache breakpoints at the message level with cachePoint", () => {
+		const message: Record<string, unknown> = {
+			role: "user",
+			content: [
+				{ type: "image_url", image_url: { url: "https://example.test/a.png" } },
+				{ type: "text", text: "Hello" },
+			],
+		};
+
+		applyPromptCacheToLastTextPart(message, "bedrock", true);
+
+		// @ai-sdk/amazon-bedrock only reads message-level
+		// providerOptions.bedrock.cachePoint; cache_control on parts is ignored.
+		expect(message.providerOptions).toEqual({
+			bedrock: { cachePoint: { type: "default" } },
+		});
+		expect(message.content).toEqual([
+			{ type: "image_url", image_url: { url: "https://example.test/a.png" } },
+			{ type: "text", text: "Hello" },
+		]);
+	});
+
+	it("marks Bedrock cache breakpoints for string content without reshaping it", () => {
+		const message: Record<string, unknown> = {
+			role: "user",
+			content: "Hello",
+			providerOptions: { bedrock: { existing: true } },
+		};
+
+		applyPromptCacheToLastTextPart(message, "bedrock", true);
+
+		expect(message.content).toBe("Hello");
+		expect(message.providerOptions).toEqual({
+			bedrock: { existing: true, cachePoint: { type: "default" } },
+		});
 	});
 
 	it("does not add the non-Anthropic filler when multiple text parts are present", () => {
