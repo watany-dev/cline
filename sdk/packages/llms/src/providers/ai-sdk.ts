@@ -1107,6 +1107,7 @@ async function createProviderModule(
 function resolveBedrockDefaultMaxOutputTokens(
 	kind: ProviderModuleKind,
 	context: GatewayProviderContext,
+	providerOptions: Record<string, unknown>,
 ): number | undefined {
 	if (kind !== "bedrock") {
 		return undefined;
@@ -1119,7 +1120,22 @@ function resolveBedrockDefaultMaxOutputTokens(
 	) {
 		return undefined;
 	}
-	return Math.floor(modelMax);
+	// @ai-sdk/amazon-bedrock adds the enabled-thinking budget on top of
+	// maxOutputTokens before sending inferenceConfig.maxTokens; subtract it so
+	// the total stays within the model's cap.
+	const reasoningConfig = (
+		providerOptions.bedrock as
+			| { reasoningConfig?: { type?: unknown; budgetTokens?: unknown } }
+			| undefined
+	)?.reasoningConfig;
+	const thinkingBudget =
+		reasoningConfig?.type === "enabled" &&
+		typeof reasoningConfig.budgetTokens === "number" &&
+		Number.isFinite(reasoningConfig.budgetTokens) &&
+		reasoningConfig.budgetTokens > 0
+			? Math.floor(reasoningConfig.budgetTokens)
+			: 0;
+	return Math.max(1, Math.floor(modelMax) - thinkingBudget);
 }
 
 function createAiSdkProvider(kind: ProviderModuleKind): GatewayProviderFactory {
@@ -1162,10 +1178,10 @@ function createAiSdkProvider(kind: ProviderModuleKind): GatewayProviderFactory {
 					request,
 					context,
 					kind,
-				) as never;
+				);
 				const maxOutputTokens =
 					request.maxTokens ??
-					resolveBedrockDefaultMaxOutputTokens(kind, context);
+					resolveBedrockDefaultMaxOutputTokens(kind, context, providerOptions);
 				recordProviderRequestCapture({
 					stage: "ai_sdk_prompt",
 					request,
@@ -1189,7 +1205,7 @@ function createAiSdkProvider(kind: ProviderModuleKind): GatewayProviderFactory {
 					experimental_telemetry: {
 						isEnabled: langfuse,
 					},
-					providerOptions,
+					providerOptions: providerOptions as never,
 					onError: ({ error: streamError }) => {
 						const msg = extractErrorMessage(streamError);
 						capturedError.current = msg;

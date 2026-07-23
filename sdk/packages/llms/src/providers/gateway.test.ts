@@ -2893,6 +2893,53 @@ describe("sdk-gateway", () => {
 		);
 	});
 
+	it("reserves the enabled-thinking budget inside the Bedrock max-tokens default", async () => {
+		streamTextSpy.mockReturnValue({
+			fullStream: makeStreamParts([
+				{ type: "finish", usage: { inputTokens: 1, outputTokens: 1 } },
+			]),
+		});
+
+		const gateway = createGateway({
+			providerConfigs: [
+				{
+					providerId: "bedrock",
+					apiKey: "bedrock-key",
+					models: [
+						{
+							id: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+							name: "Claude Sonnet 4.5",
+							maxOutputTokens: 64000,
+							capabilities: ["text", "reasoning"],
+						},
+					],
+				},
+			],
+		});
+
+		await collect(
+			await gateway.stream({
+				providerId: "bedrock",
+				modelId: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+				messages: baseMessages,
+				reasoning: { enabled: true, budgetTokens: 8192 },
+			}),
+		);
+
+		// @ai-sdk/amazon-bedrock adds the enabled-thinking budget on top of
+		// maxOutputTokens, so the default must leave room for it.
+		expect(streamTextSpy).toHaveBeenCalledWith(
+			expect.objectContaining({
+				maxOutputTokens: 64000 - 8192,
+				providerOptions: expect.objectContaining({
+					bedrock: expect.objectContaining({
+						reasoningConfig: { type: "enabled", budgetTokens: 8192 },
+					}),
+				}),
+			}),
+		);
+	});
+
 	it("omits Bedrock maxOutputTokens for models with no catalog entry", async () => {
 		streamTextSpy.mockReturnValue({
 			fullStream: makeStreamParts([

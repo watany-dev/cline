@@ -1935,3 +1935,49 @@ describe("composeAiSdkProviderOptions: provider-specific overlays", () => {
 		expect(result.google).toBeUndefined();
 	});
 });
+
+describe("composeAiSdkProviderOptions: Bedrock reasoningConfig", () => {
+	runCases([
+		{
+			name: "Bedrock Sonnet 4.5 -> enabled reasoningConfig with budget",
+			request: {
+				providerId: "bedrock",
+				modelId: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+				reasoning: { enabled: true, effort: "high" },
+			},
+			context: { family: "claude-sonnet" },
+			expect: [
+				{
+					bucket: "bedrock",
+					has: { reasoningConfig: { type: "enabled", budgetTokens: 1024 } },
+				},
+			],
+		},
+		{
+			name: "Bedrock Sonnet 4.6 -> adaptive reasoningConfig with effort",
+			request: {
+				providerId: "bedrock",
+				modelId: "us.anthropic.claude-sonnet-4-6",
+				reasoning: { enabled: true, effort: "high" },
+			},
+			context: { family: "claude-sonnet" },
+			expect: [
+				{
+					bucket: "bedrock",
+					has: {
+						reasoningConfig: { type: "adaptive", maxReasoningEffort: "high" },
+					},
+				},
+			],
+		},
+		{
+			name: "Bedrock without a reasoning request -> no reasoningConfig",
+			request: {
+				providerId: "bedrock",
+				modelId: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+			},
+			context: { family: "claude-sonnet" },
+			expect: [{ bucket: "bedrock", lacks: ["reasoningConfig"] }],
+		},
+	]);
+});
