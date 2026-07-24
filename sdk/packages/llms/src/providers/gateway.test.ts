@@ -2835,37 +2835,136 @@ describe("sdk-gateway", () => {
 			}),
 		);
 
+		// Bedrock cache breakpoints ride on message-level providerOptions as a
+		// Converse cachePoint block — @ai-sdk/amazon-bedrock never reads the
+		// Anthropic cache_control spelling.
 		expect(streamTextSpy).toHaveBeenCalledWith(
 			expect.objectContaining({
 				messages: [
 					expect.objectContaining({
 						role: "user",
-						content: expect.arrayContaining([
-							expect.objectContaining({
-								type: "text",
-								text: "Hello",
-								providerOptions: expect.objectContaining({
-									anthropic: expect.objectContaining({
-										cache_control: { type: "ephemeral" },
-									}),
-									bedrock: expect.objectContaining({
-										cache_control: { type: "ephemeral" },
-									}),
-								}),
+						providerOptions: expect.objectContaining({
+							bedrock: expect.objectContaining({
+								cachePoint: { type: "default" },
 							}),
-						]),
+						}),
 					}),
 				],
+			}),
+		);
+	});
+
+	it("defaults Bedrock maxOutputTokens from the model catalog", async () => {
+		streamTextSpy.mockReturnValue({
+			fullStream: makeStreamParts([
+				{ type: "finish", usage: { inputTokens: 1, outputTokens: 1 } },
+			]),
+		});
+
+		const gateway = createGateway({
+			providerConfigs: [
+				{
+					providerId: "bedrock",
+					apiKey: "bedrock-key",
+					models: [
+						{
+							id: "anthropic.claude-sonnet-4-6",
+							name: "Claude Sonnet 4.6",
+							maxOutputTokens: 64000,
+						},
+					],
+				},
+			],
+		});
+
+		await collect(
+			await gateway.stream({
+				providerId: "bedrock",
+				modelId: "anthropic.claude-sonnet-4-6",
+				messages: baseMessages,
+			}),
+		);
+
+		// Without an explicit value the Converse API falls back to a low
+		// server-side default and truncates long responses, so the catalog max
+		// must be sent.
+		expect(streamTextSpy).toHaveBeenCalledWith(
+			expect.objectContaining({ maxOutputTokens: 64000 }),
+		);
+	});
+
+	it("reserves the enabled-thinking budget inside the Bedrock max-tokens default", async () => {
+		streamTextSpy.mockReturnValue({
+			fullStream: makeStreamParts([
+				{ type: "finish", usage: { inputTokens: 1, outputTokens: 1 } },
+			]),
+		});
+
+		const gateway = createGateway({
+			providerConfigs: [
+				{
+					providerId: "bedrock",
+					apiKey: "bedrock-key",
+					models: [
+						{
+							id: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+							name: "Claude Sonnet 4.5",
+							maxOutputTokens: 64000,
+							capabilities: ["text", "reasoning"],
+						},
+					],
+				},
+			],
+		});
+
+		await collect(
+			await gateway.stream({
+				providerId: "bedrock",
+				modelId: "anthropic.claude-sonnet-4-5-20250929-v1:0",
+				messages: baseMessages,
+				reasoning: { enabled: true, budgetTokens: 8192 },
+			}),
+		);
+
+		// @ai-sdk/amazon-bedrock adds the enabled-thinking budget on top of
+		// maxOutputTokens, so the default must leave room for it.
+		expect(streamTextSpy).toHaveBeenCalledWith(
+			expect.objectContaining({
+				maxOutputTokens: 64000 - 8192,
 				providerOptions: expect.objectContaining({
-					anthropic: expect.objectContaining({
-						cache_control: { type: "ephemeral" },
-					}),
 					bedrock: expect.objectContaining({
-						cache_control: { type: "ephemeral" },
+						reasoningConfig: { type: "enabled", budgetTokens: 8192 },
 					}),
 				}),
 			}),
 		);
+	});
+
+	it("omits Bedrock maxOutputTokens for models with no catalog entry", async () => {
+		streamTextSpy.mockReturnValue({
+			fullStream: makeStreamParts([
+				{ type: "finish", usage: { inputTokens: 1, outputTokens: 1 } },
+			]),
+		});
+
+		const gateway = createGateway({
+			providerConfigs: [{ providerId: "bedrock", apiKey: "bedrock-key" }],
+		});
+
+		await collect(
+			await gateway.stream({
+				providerId: "bedrock",
+				modelId: "arn:aws:bedrock:us-east-1:123456789012:custom-model/my-model",
+				messages: baseMessages,
+			}),
+		);
+
+		const call = streamTextSpy.mock.calls.at(-1)?.[0] as Record<
+			string,
+			unknown
+		>;
+		expect(call).toBeDefined();
+		expect("maxOutputTokens" in call).toBe(false);
 	});
 
 	it("supports provider config metadata overrides for anthropic prompt-cache strategy", async () => {

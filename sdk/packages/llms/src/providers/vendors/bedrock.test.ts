@@ -189,6 +189,87 @@ describe("createBedrockProviderModule", () => {
 			}),
 		);
 	});
+
+	it("applies the regional inference profile prefix for cross-region inference", async () => {
+		const module = await createBedrockProviderModule(
+			config({
+				apiKey: "bedrock-api-key",
+				options: { region: "us-east-1", useCrossRegionInference: true },
+			}),
+		);
+
+		module.model("anthropic.claude-sonnet-4-6");
+
+		expect(bedrockModelMock).toHaveBeenCalledWith(
+			"us.anthropic.claude-sonnet-4-6",
+		);
+	});
+
+	it("prefers the global inference profile when global inference is enabled", async () => {
+		const module = await createBedrockProviderModule(
+			config({
+				apiKey: "bedrock-api-key",
+				options: {
+					region: "eu-central-1",
+					useCrossRegionInference: true,
+					useGlobalInference: true,
+				},
+			}),
+		);
+
+		module.model("anthropic.claude-sonnet-4-6");
+
+		expect(bedrockModelMock).toHaveBeenCalledWith(
+			"global.anthropic.claude-sonnet-4-6",
+		);
+	});
+
+	it("keeps already-prefixed ids, ARNs, and unmapped regions unchanged", async () => {
+		const module = await createBedrockProviderModule(
+			config({
+				apiKey: "bedrock-api-key",
+				options: { region: "eu-west-1", useCrossRegionInference: true },
+			}),
+		);
+
+		module.model("eu.anthropic.claude-sonnet-4-6");
+		expect(bedrockModelMock).toHaveBeenLastCalledWith(
+			"eu.anthropic.claude-sonnet-4-6",
+		);
+
+		module.model(
+			"arn:aws:bedrock:eu-west-1:123456789012:custom-model/my-model",
+		);
+		expect(bedrockModelMock).toHaveBeenLastCalledWith(
+			"arn:aws:bedrock:eu-west-1:123456789012:custom-model/my-model",
+		);
+
+		const unmappedRegion = await createBedrockProviderModule(
+			config({
+				apiKey: "bedrock-api-key",
+				options: { region: "sa-east-1", useCrossRegionInference: true },
+			}),
+		);
+		unmappedRegion.model("anthropic.claude-sonnet-4-6");
+		expect(bedrockModelMock).toHaveBeenLastCalledWith(
+			"anthropic.claude-sonnet-4-6",
+		);
+	});
+
+	it("sends bare model ids when neither inference toggle is set", async () => {
+		const module = await createBedrockProviderModule(
+			config({
+				apiKey: "bedrock-api-key",
+				options: { region: "us-east-1" },
+			}),
+		);
+
+		module.model("anthropic.claude-sonnet-4-6");
+
+		expect(bedrockModelMock).toHaveBeenCalledWith(
+			"anthropic.claude-sonnet-4-6",
+		);
+	});
 });
 
 function config(

@@ -12,7 +12,11 @@ import {
 	modelRouteMatches,
 	resolveModelFamily,
 } from "../model-facts";
-import { createEphemeralCacheControl, toProviderOptionsKey } from "./utils";
+import {
+	createBedrockCachePoint,
+	createEphemeralCacheControl,
+	toProviderOptionsKey,
+} from "./utils";
 
 const ANTHROPIC_DEFAULT_THINKING_BUDGET_TOKENS = 1024;
 const ANTHROPIC_MAX_THINKING_BUDGET_TOKENS = 128000;
@@ -118,6 +122,22 @@ export function applyPromptCacheToLastTextPart(
 		return;
 	}
 
+	// Bedrock ignores cache_control entirely: `@ai-sdk/amazon-bedrock` emits a
+	// Converse cachePoint block from message-level providerOptions. The single
+	// message-level breakpoint caches the whole prefix (tools + system +
+	// history), matching the Anthropic cache_control semantics used below.
+	if (providerId === "bedrock") {
+		const existing = (message.providerOptions ?? {}) as Record<string, unknown>;
+		message.providerOptions = {
+			...existing,
+			bedrock: {
+				...(existing.bedrock as Record<string, unknown> | undefined),
+				...createBedrockCachePoint(),
+			},
+		};
+		return;
+	}
+
 	const content = message.content;
 	if (typeof content === "string") {
 		const cachedContent: Record<string, unknown>[] = [
@@ -178,6 +198,11 @@ export function shouldApplyPromptCache(
 	request: GatewayStreamRequest,
 	context: GatewayProviderContext,
 ): boolean {
+	// Provider config can opt out explicitly (e.g. Bedrock's aws.usePromptCache
+	// toggle, forwarded as options.usePromptCache). Undefined means enabled.
+	if (context.config?.options?.usePromptCache === false) {
+		return false;
+	}
 	return resolvePromptCacheRoute(request, context) !== undefined;
 }
 
@@ -186,8 +211,9 @@ function shouldApplyAnthropicCacheBucket(
 	context: GatewayProviderContext,
 ): boolean {
 	return (
+		shouldApplyPromptCache(request, context) &&
 		resolvePromptCacheRoute(request, context)?.matcher ===
-		"anthropic-compatible"
+			"anthropic-compatible"
 	);
 }
 

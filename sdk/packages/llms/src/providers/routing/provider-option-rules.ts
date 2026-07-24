@@ -204,6 +204,49 @@ const directGoogleProviderRule: ProviderOptionRule = {
 	build: () => undefined,
 };
 
+const bedrockReasoningConfigRule: ProviderOptionRule = {
+	id: "provider.bedrock.reasoning-config",
+	phase: "provider",
+	description:
+		"@ai-sdk/amazon-bedrock only reads providerOptions.bedrock.reasoningConfig; mirror the Anthropic thinking decision into that shape.",
+	applies: (input) => input.target === "bedrock",
+	build: (input) => {
+		const thinking = input.anthropicOptions.thinking as
+			| { type?: unknown; budgetTokens?: unknown }
+			| undefined;
+		if (!thinking) {
+			return undefined;
+		}
+		if (thinking.type === "adaptive") {
+			const effort = input.anthropicOptions.effort;
+			return {
+				bedrock: {
+					reasoningConfig: {
+						type: "adaptive",
+						...(effort === "low" || effort === "medium" || effort === "high"
+							? { maxReasoningEffort: effort }
+							: {}),
+					},
+				},
+			};
+		}
+		if (
+			thinking.type === "enabled" &&
+			typeof thinking.budgetTokens === "number"
+		) {
+			return {
+				bedrock: {
+					reasoningConfig: {
+						type: "enabled",
+						budgetTokens: thinking.budgetTokens,
+					},
+				},
+			};
+		}
+		return undefined;
+	},
+};
+
 const openAiAdapterRule: ProviderOptionRule = {
 	id: "adapter.openai",
 	phase: "adapter",
@@ -491,6 +534,7 @@ const routedGlmReasoningRule: ProviderOptionRule = {
 export const PROVIDER_OPTION_RULES: ReadonlyArray<ProviderOptionRule> = [
 	directAnthropicProviderRule,
 	directGoogleProviderRule,
+	bedrockReasoningConfigRule,
 	openAiAdapterRule,
 	openAiCodexRule,
 	genericProviderFanoutRule,
